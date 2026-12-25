@@ -193,6 +193,13 @@ rm -f "${pics}"/adhoc/outbox/*.epub
 check "unreadable image doesn't fail the conversion" pictured https://example.com/badimage
 check "  is logged" logged "[adhoc] WARN: can't read image rr-bad.webp, left as is"
 check "  and left as is" [ "$(in_epub -Z1 'OEBPS/rr-*')" = OEBPS/rr-bad.webp ]
+rm -f "${pics}"/adhoc/outbox/*.epub
+check "<img src=\"\"> placeholders (the page saved as an image) are dropped" pictured https://example.com/emptysrc
+check "  is logged" logged "[adhoc] 1 broken image(s) dropped (the page, not a picture)"
+check "  only the real image is left" [ "$(in_epub -Z1 'OEBPS/rr-*')" = OEBPS/rr-ok.png ]
+check "  manifest lost the entry" eval '! in_epub -p OEBPS/content.opf | grep -q rr-page'
+check "  page lost the <img> tags and their empty <p>" \
+    [ "$(in_epub -p OEBPS/article.xhtml)" = '<html><body><img src="./rr-ok.png" /><div></div><p>text</p></body></html>' ]
 rm -rf "${pics}"
 
 # ---- books -------------------------------------------------------------------------------

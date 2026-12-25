@@ -5,6 +5,8 @@
 # URLs containing "fail" get no chapter, like a page percollate can't fetch.
 # URLs containing "images" get a WebP, a PNG and an extensionless JPEG (named *.image, with
 # media-type "image", as percollate does); URLs containing "badimage" get a WebP magick can't read.
+# URLs containing "emptysrc" get a PNG, plus an "image" that is the page's own HTML, used by three
+# <img src=""> placeholders (one inside a <p>, as Webflow's author avatars are).
 # URLs containing "code" get a highlighted code block, with each line wrapped in <div><p>.
 # URLs containing "diagram" get an inline SVG diagram coloured with CSS variables, a 16px icon
 # and an SVG image file.
@@ -54,6 +56,13 @@ for url in ${urls[@]+"${urls[@]}"}; do
         image rr-webp.webp image/webp 'RIFFxxxxWEBPVP8 stub'
         image rr-png.png image/png '\x89PNG stub'
         image rr-jpeg.image image '\xff\xd8\xff stub'
+    fi
+    if [[ "${url}" == *emptysrc* ]]; then
+        body=''
+        image rr-ok.png image/png '\x89PNG stub'
+        printf '<!DOCTYPE html><html><head><title>the page</title></head></html>' > "${tmp}/OEBPS/rr-page.image"
+        items="${items}<item id=\"rr-page\" href=\"rr-page.image\" media-type=\"image\" />"$'\n'
+        body="${body}<p><img src=\"./rr-page.image\" alt=\"\" /></p><div><img loading=\"eager\" src=\"./rr-page.image\" /></div><p>text<img src=\"./rr-page.image\" /></p>"
     fi
     [[ "${url}" != *badimage* ]] || { body=''; image rr-bad.webp image/webp 'not an image'; }
     if [[ "${url}" == *code* ]]; then

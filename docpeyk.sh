@@ -566,16 +566,44 @@ function rename_image() {
         $i =~ s/\bmedia-type="[^"]*"/media-type="$ENV{MIME}"/ if $i =~ /\bhref="\Q$ENV{HREF}\E"/; $i}ge' "${opf}"
 }
 
+# is_html <file>: whether it's an HTML document, going by its first bytes
+function is_html() {
+    local head
+    head=$(head -c 512 "$1" 2>/dev/null | LC_ALL=C tr -d '\0') || return 1
+    LC_ALL=C grep -aiqE '<!doctype html|<html[ >]' <<<"${head}"
+}
+
+# drop_image <dir> <opf> <href>: takes an image out of the EPUB: its <img> tags (and a <p> left
+# holding nothing else), its manifest entry and the file. Names are percollate's unique rr-<uuid>.*.
+function drop_image() {
+    local dir="$1" opf="$2" href="$3"
+    OLD="${href##*/}" find "${dir}" -type f \( -name '*.xhtml' -o -name '*.html' \) \
+        -exec perl -0pi -e 'my $n = quotemeta $ENV{OLD};
+            s{<p\b[^>]*>\s*<img\b[^>]*\bsrc="[^"]*$n"[^>]*>\s*</p>}{}gi;
+            s{<img\b[^>]*\bsrc="[^"]*$n"[^>]*>}{}gi' {} +
+    OLD="${href##*/}" perl -0pi -e 'my $n = quotemeta $ENV{OLD};
+        s{[ \t]*<item\b[^>]*\bhref="[^"]*$n"[^>]*?(?:/>|></item>)[ \t]*\n?}{}gi' "${opf}"
+    rm -f "${opf%/*}/${href:?}"
+}
+
 # fix_images <dir> <opf> <base> <tag>: images Kindle can't show, as PNG. Kindle takes JPEG, PNG and
 # GIF and silently drops the rest (WebP, AVIF, ...), while percollate keeps each image as the site
 # serves it. Formats are sniffed rather than taken from the name, as percollate names images from
 # URLs without an extension *.image, with media-type "image". SVG is left to fix_svg.
 function fix_images() {
     local dir="$1" opf="$2" base="$3" tag="$4" type href fmt mime ext stem new
-    local -i n=0
+    local -i n=0 dropped=0
     while IFS=$'\t' read -r type href; do
         [[ "${type}" != image/svg+xml && -f "${base}/${href}" ]] || continue
         if ! fmt=$(magick identify -format '%m\n' "${base}/${href}[0]" 2>/dev/null | head -1) || [[ -z "${fmt}" ]]; then
+            if is_html "${base}/${href}"; then
+                # an <img> with an empty src (Webflow's placeholder avatars, ...) resolves to the page
+                # itself, which percollate saves as an "image": a "?" box on the reader
+                drop_image "${dir}" "${opf}" "${href}"
+                vlog "${tag} image ${href}: an HTML page, not an image, dropped"
+                dropped+=1
+                continue
+            fi
             log "${tag} WARN: can't read image ${href}, left as is"
             continue
         fi
@@ -606,7 +634,8 @@ function fix_images() {
         n+=1
     done < <(manifest_images "${opf}")
     [[ ${n} -eq 0 ]] || log "${tag} ${n} image(s) rewritten in a format Kindle shows"
-    changes+=n
+    [[ ${dropped} -eq 0 ]] || log "${tag} ${dropped} broken image(s) dropped (the page, not a picture)"
+    changes+=n+dropped
 }
 
 # Perl for fix_svg, in a function so bash 3.2 doesn't trip over its quotes:
